@@ -2,7 +2,7 @@
   "expo": {
     "name": "Peel",
     "slug": "peel-stickers",
-    "version": "1.3.2",
+    "version": "1.3.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -22,7 +22,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F8F7F2"
       },
-      "versionCode": 18
+      "versionCode": 19
     },
     "web": {
       "bundler": "metro",
