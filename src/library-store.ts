@@ -23,8 +23,8 @@ export type Library = {
   saving: boolean;
 };
 type Storage = {
-  read: () => Promise<string | null>;
-  write: (value: string) => Promise<void>;
+  read: () => Promise<string | Pack[] | null>;
+  write: (packs: Pack[]) => Promise<void>;
 };
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -81,7 +81,8 @@ export function createLibraryStore(storage: Storage, initialPacks: Pack[]) {
       await Promise.resolve();
       try {
         const raw = await storage.read();
-        const parsed: unknown = raw === null ? initialPacks : JSON.parse(raw);
+        const parsed: unknown =
+          typeof raw === "string" ? JSON.parse(raw) : (raw ?? initialPacks);
         if (!Array.isArray(parsed) || !parsed.every(isPack)) {
           throw new Error("Invalid library");
         }
@@ -110,7 +111,7 @@ export function createLibraryStore(storage: Storage, initialPacks: Pack[]) {
           const currentRevision = revision;
           const packs = state.packs;
           try {
-            await storage.write(JSON.stringify(packs));
+            await storage.write(packs);
             savedRevision = currentRevision;
             if (currentRevision === revision) {
               emit({ ...state, dirty: false, error: null });
