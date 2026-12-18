@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.FileInputStream
 import kotlin.math.*
 
 /** Bounded, on-device conversion. No network or shared storage is used. */
@@ -153,12 +155,23 @@ object OfflineConverter {
         } finally { retriever.release() }
       } else {
         val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+          val maxBytes = 50 * 1024 * 1024
+          // Picker and ZIP cache files have a known size. Read directly into the
+          // decoder's array rather than growing and then copying a second buffer.
+          if (uri.scheme == "file" && stream is FileInputStream) {
+            val size = stream.channel.size()
+            require(size <= maxBytes) { "Images must be smaller than 50 MB." }
+            val data = ByteArray(size.toInt())
+            DataInputStream(stream).readFully(data)
+            require(stream.read() == -1) { "File changed during import. Try again." }
+            return@use data
+          }
           val output = ByteArrayOutputStream()
           val buffer = ByteArray(64 * 1024)
           while (true) {
             val size = stream.read(buffer)
             if (size < 0) break
-            require(output.size() + size <= 50 * 1024 * 1024) { "Images must be smaller than 50 MB." }
+            require(output.size() + size <= maxBytes) { "Images must be smaller than 50 MB." }
             output.write(buffer, 0, size)
           }
           output.toByteArray()

@@ -21,3 +21,11 @@ DM Sans and DM Mono by Colophon Foundry are bundled under the SIL Open Font Lice
 ## fflate
 
 ZIP import uses fflate by Arjun Barrett under the MIT license. Source: https://github.com/101arrowz/fflate. License text is included in `licenses/fflate-MIT.txt`.
+
+## Song trimming
+
+Android uses [AndroidX Media3](https://github.com/androidx/media) under the Apache License 2.0. The web editor uses [Mediabunny](https://github.com/Vanilagy/mediabunny/tree/v1.66.8) by Vanilagy under the Mozilla Public License 2.0. See `licenses/mediabunny-MPL-2.0.txt`.
+
+## YouTube audio on Android
+
+Peel uses [Chaquopy](https://github.com/chaquo/chaquopy) (MIT) with Python 3.12 (PSF License), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [yt-dlp-ejs](https://github.com/yt-dlp/ejs) (Unlicense). The EJS bundle includes astring (MIT) and meriyah (ISC), with their notices in `lib.min.js`. [QuickJS-NG](https://github.com/quickjs-ng/quickjs/tree/v0.18.0) is distributed under the MIT license in `licenses/quickjs-ng.txt`. [Certifi](https://github.com/certifi/python-certifi) supplies Mozilla's CA bundle (MPL 2.0).

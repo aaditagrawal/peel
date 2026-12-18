@@ -28,6 +28,7 @@ class ConverterInstrumentation : Instrumentation() {
         return
       }
       val root = File(targetContext.cacheDir, "converter-test").apply { mkdirs() }
+      checkSongClip(targetContext, root)
       val photo = File(root, "photo.png")
       val bitmap = Bitmap.createBitmap(1200, 600, Bitmap.Config.ARGB_8888)
       bitmap.eraseColor(Color.RED)

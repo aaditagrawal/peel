@@ -2,6 +2,7 @@ export type Sticker = {
   id: string;
   name: string;
   data: string;
+  sound?: string;
   tray: string;
   animated: boolean;
   bytes: number;
@@ -35,6 +36,7 @@ function isSticker(value: unknown): value is Sticker {
     typeof value.id === "string" &&
     typeof value.name === "string" &&
     typeof value.data === "string" &&
+    (value.sound === undefined || typeof value.sound === "string") &&
     typeof value.tray === "string" &&
     typeof value.animated === "boolean" &&
     typeof value.bytes === "number" &&

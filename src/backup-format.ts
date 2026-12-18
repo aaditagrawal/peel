@@ -1,4 +1,5 @@
 import { isPack, type Pack, type Sticker } from "./library-store";
+import { soundFormat } from "./sticker-sound";
 
 export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 const invalid = () =>
@@ -19,6 +20,7 @@ function cleanSticker(s: Sticker): Sticker {
     id: s.id,
     name: s.name,
     data: s.data,
+    ...(s.sound !== undefined ? { sound: s.sound } : {}),
     tray: s.tray,
     animated: s.animated,
     bytes: s.bytes,
@@ -64,6 +66,7 @@ function validatePacks(packs: unknown): asserts packs is Pack[] {
       )
         throw invalid();
       stickerIds.add(s.id);
+      if (s.sound !== undefined) soundFormat(s.sound);
     }
   }
 }
@@ -114,6 +117,7 @@ function sameContent(a: Pack, b: Pack) {
       (s, i) =>
         s.name === b.stickers[i].name &&
         s.data === b.stickers[i].data &&
+        s.sound === b.stickers[i].sound &&
         s.tray === b.stickers[i].tray,
     )
   );
