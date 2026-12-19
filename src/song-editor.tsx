@@ -1,5 +1,6 @@
-import { useEffect, useState, useEffectEvent } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import {
+  Animated,
   Modal,
   Platform,
   Pressable,
@@ -18,8 +19,12 @@ import type { Sticker } from "./library";
 import type { Song } from "./youtube-audio";
 import { SongTimeline, clock } from "./song-timeline";
 
-function playFrom(player: VideoPlayer, start: number, volume: number) {
+function setPlayerVolume(player: VideoPlayer, volume: number) {
   player.volume = volume;
+}
+
+function playFrom(player: VideoPlayer, start: number, volume: number) {
+  setPlayerVolume(player, volume);
   player.currentTime = start / 1000;
   player.play();
 }
@@ -38,7 +43,9 @@ export function SongEditor({
   const [total, setTotal] = useState(0);
   const [start, setStart] = useState(0);
   const [length, setLength] = useState(5000);
-  const [position, setPosition] = useState<number | null>(null);
+  const [position] = useState(() => new Animated.Value(0));
+  const [playing, setPlaying] = useState(false);
+  const lastVolume = useRef(1);
   const [cycle, setCycle] = useState(0);
   const [loop, setLoop] = useState(false);
   const [volume, setVolume] = useState(100);
@@ -49,7 +56,6 @@ export function SongEditor({
   const player = useVideoPlayer(asset.uri);
   const duration = Math.min(length, total);
   const end = start + duration;
-  const playing = position !== null;
   const limit = Math.min(total, 10000);
   function ready(seconds: number) {
     if (Number.isFinite(seconds) && seconds > 0)
@@ -65,11 +71,13 @@ export function SongEditor({
   useEventListener(player, "sourceLoad", ({ duration }) => ready(duration));
   function stop() {
     player.pause();
-    setPosition(null);
+    setPlaying(false);
   }
   function preview() {
-    playFrom(player, start, fadeIn ? 0 : volume / 100);
-    setPosition(start);
+    lastVolume.current = fadeIn ? 0 : volume / 100;
+    playFrom(player, start, lastVolume.current);
+    position.setValue(start);
+    setPlaying(true);
     setCycle((c) => c + 1);
   }
   function finish() {
@@ -88,9 +96,12 @@ export function SongEditor({
       fadeIn ? (time - start) / fade : 1,
       fadeOut ? (end - time) / fade : 1,
     );
-    // eslint-disable-next-line react-hooks/immutability -- Expo exposes player volume as a mutable property.
-    player.volume = (volume / 100) * gain;
-    setPosition(time);
+    const level = (volume / 100) * gain;
+    if (level !== lastVolume.current) {
+      setPlayerVolume(player, level);
+      lastVolume.current = level;
+    }
+    position.setValue(time);
   });
   useEffect(() => {
     if (!playing) return;
@@ -297,7 +308,7 @@ export function SongEditor({
                   start={start}
                   end={end}
                   total={total}
-                  position={position}
+                  position={playing ? position : null}
                   change={change}
                 />
                 <View style={row}>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   Platform,
   Pressable,
   View,
@@ -10,6 +11,9 @@ import { face, Label } from "./studio-ui";
 import { useTheme } from "./theme";
 import { waveform } from "./trim-song";
 import type { Song } from "./youtube-audio";
+
+// Recent songs reuse the same asset. Don't retain files after eviction.
+const waveforms = new WeakMap<Song, number[]>();
 
 export function clock(ms: number) {
   const tenths = Math.round(ms / 100);
@@ -31,12 +35,14 @@ export function SongTimeline({
   asset: Song;
   start: number;
   end: number;
-  position: number | null;
+  position: Animated.Value | null;
   total: number;
   change: (start: number, length: number) => void;
 }) {
   const { colors: C } = useTheme();
-  const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [peaks, setPeaks] = useState<number[] | null>(
+    () => waveforms.get(asset) ?? null,
+  );
   const [span, setSpan] = useState(Math.min(total, 20000));
   const [anchor, setAnchor] = useState(0);
   const width = useRef(1);
@@ -58,10 +64,13 @@ export function SongTimeline({
     visible,
   });
   useEffect(() => {
+    if (waveforms.has(asset)) return;
     const controller = new AbortController();
     waveform(asset, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setPeaks(data);
+        if (controller.signal.aborted) return;
+        waveforms.set(asset, data);
+        setPeaks(data);
       })
       .catch(() => {
         if (!controller.signal.aborted) setPeaks([]);
@@ -252,11 +261,14 @@ export function SongTimeline({
           </View>
         ))}
         {position !== null && (
-          <View
+          <Animated.View
             pointerEvents="none"
             style={{
               position: "absolute",
-              left: `${((position - offset) / visible) * 100}%`,
+              left: position.interpolate({
+                inputRange: [offset, offset + visible],
+                outputRange: ["0%", "100%"],
+              }),
               height: 62,
               width: 2,
               backgroundColor: C.ink,
