@@ -49,8 +49,14 @@ function imagePath(name: string) {
 
 function fingerprint(data: Uint8Array) {
   let hash = 2166136261;
-  for (const byte of data) hash = Math.imul(hash ^ byte, 16777619);
+  for (let i = 0; i < data.length; i++)
+    hash = Math.imul(hash ^ data[i], 16777619);
   return `${data.length}:${hash >>> 0}`;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** Read metadata before inflating anything, so oversized ZIPs fail early. */
@@ -100,9 +106,8 @@ export function readStickerZip(data: Uint8Array, filename: string) {
   if (candidates.some((entry) => entry.originalSize > MAX_IMAGE_BYTES))
     throw new Error("Images in a ZIP must be smaller than 50 MB.");
 
-  candidates.sort((a, b) =>
-    a.name.localeCompare(b.name, "en", { numeric: true }),
-  );
+  const collator = new Intl.Collator("en", { numeric: true });
+  candidates.sort((a, b) => collator.compare(a.name, b.name));
   const paths = new Set(candidates.map((entry) => entry.name));
   if (paths.size !== candidates.length)
     throw new Error(
@@ -118,6 +123,10 @@ export function readStickerZip(data: Uint8Array, filename: string) {
   }
 
   const images: ZipImage[] = [];
+  // Only images with a shared size can be duplicates.
+  const sizes = new Map<number, number>();
+  for (const { originalSize } of candidates)
+    sizes.set(originalSize, (sizes.get(originalSize) ?? 0) + 1);
   const seen = new Map<string, Uint8Array[]>();
   let duplicates = 0;
   for (const entry of candidates) {
@@ -126,14 +135,16 @@ export function readStickerZip(data: Uint8Array, filename: string) {
       throw new Error(
         "This ZIP contains a damaged image. Create the ZIP again and retry.",
       );
-    const key = fingerprint(bytes);
-    const matches = seen.get(key) || [];
-    if (matches.some((other) => bytes.every((byte, i) => byte === other[i]))) {
-      duplicates++;
-      continue;
+    if (sizes.get(bytes.length)! > 1) {
+      const key = fingerprint(bytes);
+      const matches = seen.get(key) || [];
+      if (matches.some((other) => sameBytes(bytes, other))) {
+        duplicates++;
+        continue;
+      }
+      matches.push(bytes);
+      seen.set(key, matches);
     }
-    matches.push(bytes);
-    seen.set(key, matches);
     const name = entry.name.replace(/\\/g, "/").split("/").at(-1)!;
     images.push({
       path: entry.name,

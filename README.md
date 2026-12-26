@@ -14,6 +14,12 @@ Turn photos, GIFs, animated WebP, and short videos into WhatsApp sticker packs. 
 
 Create a pack, choose photos or GIFs, or trim a video to 1–6 seconds. Name your stickers, then tap **Import to WhatsApp** and confirm in WhatsApp. Hold a pack to open, rename, or delete it.
 
+Tap **Add sound** under any static or animated sticker. Choose a local audio file (up to 100 MB) or paste a YouTube video, Shorts or Music link and tap **Load audio**. On Android you can also share a link from YouTube to Peel, then choose a sticker.
+
+Slide to seek through the track. Pinch or use the zoom buttons for detail, drag the waveform handles to trim up to 10 seconds, and use +/− for 0.1-second adjustments. Adjust volume and fades, then tap **Preview** and **Use clip**. Looping applies only to the preview. Cancelling keeps the previous sound. **Recently used** keeps the last three sources available for this session while still in cache. Only the clip goes into your pack and backups. [WhatsApp for Android 2.26.48.10 or later](https://github.com/WhatsApp/stickers/blob/main/Android/README.md#sticker-sounds) plays sounds when you tap the sticker. Older versions import the pack silently.
+
+Local audio files stay on your device. Android contacts YouTube directly using bundled yt-dlp. The web preview sends the video ID to a Peel converter and requests song details and artwork from YouTube. Use only public videos you have permission to download, up to 20 minutes and 30 MB of audio. Live streams, playlists and videos requiring sign-in aren't supported. YouTube may restrict access.
+
 You can also choose a ZIP in the file picker when creating a pack or adding stickers. Peel imports the images inside, uses the ZIP name for a new pack, and skips exact duplicates. If the ZIP has a `stickers/` folder, only images in those folders are imported, leaving out full sheets and cover art stored elsewhere. ZIPs can be up to 100 MB, with up to 500 images and 200 MB of uncompressed contents. Android extracts and converts them on-device.
 
 - Original image selection, transparent backgrounds, and automatic fitting to WhatsApp's size limits.
@@ -51,7 +57,11 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-The web preview uses port 8081 and its converter uses 4311. `.env.example` lists optional configuration. Set `ALLOWED_ORIGINS` explicitly when accessing the web converter from another host. Android release builds convert offline; the web preview uploads files to the converter.
+The web preview uses port 8081 and its converter uses 4311. `.env.example` lists optional configuration. Set `ALLOWED_ORIGINS` explicitly when accessing the web converter from another host. Android converts local media offline; the web preview uploads images and videos to the converter.
+
+Android builds require Python 3.12 on PATH. Gradle packages yt-dlp and its JavaScript solver using Chaquopy. CMake downloads the checksum-pinned QuickJS-NG source. Rebuild the APK after updating the extractor or solver. Android imports require no converter or server settings.
+
+For YouTube audio on the web, install `yt-dlp[default]` with Python 3.11+ (e.g. `uv tool install 'yt-dlp[default]'`) and keep `yt-dlp` and Node on the server's PATH. The converter Dockerfile includes both. The converter has no built-in authentication: restrict network access and rate-limit it before exposing it online.
 
 ```sh
 bun run lint

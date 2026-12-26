@@ -1,10 +1,30 @@
+buildscript {
+  repositories { mavenCentral() }
+  dependencies { classpath 'com.chaquo.python:gradle:17.2.0' }
+}
 apply plugin: 'com.android.library'
 apply plugin: 'expo-module-gradle-plugin'
+apply plugin: 'com.chaquo.python'
+chaquopy {
+  defaultConfig {
+    version = '3.12'
+    pip {
+      install 'yt-dlp==2026.12.12'
+      install 'yt-dlp-ejs==0.9.0'
+      install 'certifi'
+    }
+  }
+}
 group = 'expo.modules.whatsappstickers'
 version = '1.0.0'
+dependencies {
+  implementation 'androidx.media3:media3-transformer:1.9.1'
+  implementation 'androidx.media3:media3-muxer:1.9.1'
+}
 android {
   namespace 'expo.modules.whatsappstickers'
   defaultConfig {
+    ndk { abiFilters 'arm64-v8a', 'x86_64' }
     versionCode 1
     versionName '1.0.0'
     testInstrumentationRunner 'expo.modules.whatsappstickers.ConverterInstrumentation'

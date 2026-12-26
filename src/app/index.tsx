@@ -1,6 +1,6 @@
 import { exportBackup, importBackup } from "../backup";
 import { useTheme } from "../theme";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Constants from "expo-constants";
 import { makePacks, appendImported } from "../import-packs";
 import { importFiles, type ImportSource } from "../file-import";
@@ -37,6 +37,11 @@ import {
 } from "../pack-card";
 import { VideoClip } from "../video-clip";
 import { NameEditor } from "../name-editor";
+import { SoundControls } from "../sound-controls";
+import { SoundSource, finishSong } from "../sound-source";
+import { listenForShares } from "../shared-text";
+import { sharedYoutubeLink } from "../shared-youtube";
+import { SongEditor } from "../song-editor";
 import { CombinePacksSheet } from "../combine-packs-sheet";
 import { combinePacks } from "../combine-packs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -99,6 +104,16 @@ export default function Home() {
   const [combineIds, setCombineIds] = useState<string[] | null>(null);
   const [name, setName] = useState("My sticker pack");
   const [draft, setDraft] = useState<Sticker[]>([]);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [pendingLink, setPendingLink] = useState<string>();
+  const [soundTarget, setSoundTarget] = useState<{
+    sticker: Sticker;
+    initialLink?: string;
+  } | null>(null);
+  const [song, setSong] = useState<{
+    asset: DocumentPicker.DocumentPickerAsset;
+    sticker: Sticker;
+  } | null>(null);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{
     title: string;
@@ -173,6 +188,50 @@ export default function Home() {
     (title: string, message: string, retry = false) =>
       setNotice({ title, message, retry }),
     [setNotice],
+  );
+  useEffect(
+    () =>
+      listenForShares((text) => {
+        const link = sharedYoutubeLink(text);
+        setPendingLink(link);
+        if (!link) {
+          notify(
+            "No YouTube link found",
+            "Share a YouTube video or Short with Peel.",
+          );
+          return;
+        }
+        setPage("library");
+        setQuery("");
+        setFilter("All packs");
+        setMenuId(null);
+        setPreview(null);
+      }),
+    [notify],
+  );
+  const shareBanner = ready && pendingLink && (
+    <View
+      style={[
+        s.row,
+        { backgroundColor: C.soft, paddingHorizontal: 24, paddingVertical: 8 },
+      ]}
+    >
+      <Label style={{ flex: 1, color: C.ink }}>
+        YouTube link ready.{" "}
+        {creating || selectedPack
+          ? creating && !draft.length
+            ? "Add a sticker, then tap its music note."
+            : "Tap the music note on a sticker to use this link."
+          : total
+            ? "Open a pack and choose a sticker for this sound."
+            : "Create a new pack and add a sticker for this sound."}
+      </Label>
+      <IconButton
+        icon={X}
+        label="Dismiss shared link"
+        onPress={() => setPendingLink(undefined)}
+      />
+    </View>
   );
   async function backupLibrary(restore: boolean) {
     if (lock.current || !ready) return;
@@ -392,6 +451,7 @@ export default function Home() {
   }
   function save(open = true) {
     if (!draft.length || !ready) return;
+    setPreview(null);
     const created = makePacks(draft, name);
     addPacks(created);
     setDraft([]);
@@ -417,7 +477,105 @@ export default function Home() {
         "Your combined stickers are saved in separate packs for WhatsApp. All of them are in My packs.",
       );
   }
+  function stickerGrid(stickers: Sticker[]) {
+    function change(next: Sticker[]) {
+      if (creating) setDraft(next);
+      else if (selectedPack) updatePack({ ...selectedPack, stickers: next });
+    }
+    function edit(sticker: Sticker, patch: Partial<Sticker>) {
+      change(
+        stickers.map((item) =>
+          item === sticker ? { ...item, ...patch } : item,
+        ),
+      );
+    }
+    return (
+      <>
+        {Platform.OS !== "ios" && (
+          <Label style={{ fontSize: 12 }}>
+            Choose a song and trim up to 10 seconds.
+          </Label>
+        )}
+        <View style={s.stickerGrid}>
+          {stickers.map((sticker) => (
+            <View
+              key={sticker.id}
+              style={[s.stickerCell, { width: mobile ? "47%" : "30%" }]}
+            >
+              <Art
+                sticker={sticker}
+                size={86}
+                playing={!song && !soundTarget}
+              />
+              <NameEditor
+                value={sticker.name}
+                kind="sticker"
+                disabled={!!busy}
+                onSave={(name) => edit(sticker, { name })}
+              />
+              {Platform.OS !== "ios" && (
+                <SoundControls
+                  sticker={sticker}
+                  disabled={!!busy}
+                  playing={preview === sticker.id && !busy}
+                  toggle={() =>
+                    setPreview(preview === sticker.id ? null : sticker.id)
+                  }
+                  choose={() => {
+                    setPreview(null);
+                    setSoundTarget({ sticker, initialLink: pendingLink });
+                    setPendingLink(undefined);
+                  }}
+                  remove={() => {
+                    setPreview(null);
+                    edit(sticker, { sound: undefined });
+                  }}
+                  failed={() => {
+                    setPreview(null);
+                    notify("Could not play sound", "Try another audio file.");
+                  }}
+                />
+              )}
+              {(creating || stickers.length > 1) && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${sticker.name}`}
+                  disabled={!!busy}
+                  onPress={() =>
+                    change(stickers.filter((item) => item !== sticker))
+                  }
+                  style={s.removeSticker}
+                >
+                  <X size={13} color={C.ink} />
+                </Pressable>
+              )}
+            </View>
+          ))}
+        </View>
+        {soundTarget && (
+          <SoundSource
+            initialLink={soundTarget.initialLink}
+            close={(asset) => {
+              setSoundTarget(null);
+              if (asset) setSong({ asset, sticker: soundTarget.sticker });
+            }}
+          />
+        )}
+        {song && (
+          <SongEditor
+            {...song}
+            close={(sound) => {
+              if (sound) edit(song.sticker, { sound });
+              setSong(null);
+              finishSong(song.asset, !!sound);
+            }}
+          />
+        )}
+      </>
+    );
+  }
   function closePack() {
+    setPreview(null);
     if (notice || error) {
       setNotice(null);
       clearError();
@@ -437,6 +595,7 @@ export default function Home() {
     async (pack: Pack) => {
       if (lock.current) return;
       lock.current = true;
+      setPreview(null);
       setBusy("Opening WhatsApp…");
       try {
         await addToWhatsApp(pack);
@@ -549,6 +708,7 @@ export default function Home() {
             onPress={() => theme.setTheme(theme.dark ? "light" : "dark")}
           />
         </View>
+        {!creating && !selectedPack && shareBanner}
         {page === "library" ? (
           <FlatList<Pack | null>
             key={columns}
@@ -1032,6 +1192,7 @@ export default function Home() {
               </View>
               <IconButton icon={X} label="Close pack" onPress={closePack} />
             </View>
+            {shareBanner}
             <ScrollView
               automaticallyAdjustKeyboardInsets
               keyboardShouldPersistTaps="handled"
@@ -1115,46 +1276,7 @@ export default function Home() {
                         {draft.length}{" "}
                         {draft.length === 1 ? "sticker" : "stickers"}
                       </Label>
-                      <View style={s.stickerGrid}>
-                        {draft.map((sticker) => (
-                          <View
-                            key={sticker.id}
-                            style={[
-                              s.stickerCell,
-                              { width: mobile ? "47%" : "30%" },
-                            ]}
-                          >
-                            <Art sticker={sticker} size={86} />
-                            <NameEditor
-                              value={sticker.name}
-                              kind="sticker"
-                              disabled={!!busy}
-                              onSave={(name) =>
-                                setDraft((current) =>
-                                  current.map((item) =>
-                                    item.id === sticker.id
-                                      ? { ...item, name }
-                                      : item,
-                                  ),
-                                )
-                              }
-                            />
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Remove ${sticker.name}`}
-                              disabled={!!busy}
-                              onPress={() =>
-                                setDraft(
-                                  draft.filter((s) => s.id !== sticker.id),
-                                )
-                              }
-                              style={s.removeSticker}
-                            >
-                              <X size={13} color={C.ink} />
-                            </Pressable>
-                          </View>
-                        ))}
-                      </View>
+                      {stickerGrid(draft)}
                     </>
                   )}
                 </>
@@ -1166,52 +1288,7 @@ export default function Home() {
                         {selectedPack.stickers.length} / 30 stickers
                       </Label>
                     </View>
-                    <View style={s.stickerGrid}>
-                      {selectedPack.stickers.map((sticker) => (
-                        <View
-                          key={sticker.id}
-                          style={[
-                            s.stickerCell,
-                            { width: mobile ? "47%" : "30%" },
-                          ]}
-                        >
-                          <Art sticker={sticker} size={86} />
-                          <NameEditor
-                            value={sticker.name}
-                            kind="sticker"
-                            disabled={!!busy}
-                            onSave={(name) =>
-                              updatePack({
-                                ...selectedPack,
-                                stickers: selectedPack.stickers.map((item) =>
-                                  item.id === sticker.id
-                                    ? { ...item, name }
-                                    : item,
-                                ),
-                              })
-                            }
-                          />
-                          {selectedPack.stickers.length > 1 && (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Remove ${sticker.name}`}
-                              disabled={!!busy}
-                              onPress={() =>
-                                updatePack({
-                                  ...selectedPack,
-                                  stickers: selectedPack.stickers.filter(
-                                    (s) => s.id !== sticker.id,
-                                  ),
-                                })
-                              }
-                              style={s.removeSticker}
-                            >
-                              <X size={13} color={C.ink} />
-                            </Pressable>
-                          )}
-                        </View>
-                      ))}
-                    </View>
+                    {stickerGrid(selectedPack.stickers)}
                     <Button
                       secondary
                       title="Add images or ZIP"

@@ -3,14 +3,14 @@ import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 import type { DocumentPickerAsset } from "expo-document-picker";
 import type { Sticker } from "./library";
-function serverUrl() {
+export function serverUrl() {
   if (process.env.EXPO_PUBLIC_CONVERTER_URL)
     return process.env.EXPO_PUBLIC_CONVERTER_URL.replace(/\/$/, "");
   if (Platform.OS === "web")
     return `${window.location.protocol}//${window.location.hostname}:4311`;
   const host = Constants.expoConfig?.hostUri?.split(":")[0];
   if (host && __DEV__) return `http://${host}:4311`;
-  throw Error("The conversion service has not been configured for this build.");
+  return "";
 }
 export async function convert(
   asset: DocumentPickerAsset,
@@ -69,8 +69,13 @@ export async function convert(
     } as unknown as Blob);
   }
   let response: Response;
+  const server = serverUrl();
+  if (!server)
+    throw Error(
+      "The conversion service has not been configured for this build.",
+    );
   try {
-    response = await fetch(`${serverUrl()}/convert`, {
+    response = await fetch(`${server}/convert`, {
       method: "POST",
       body,
       signal: AbortSignal.timeout(300_000),

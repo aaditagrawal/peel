@@ -28,11 +28,11 @@ class StickerProvider : ContentProvider() {
       return cursor
     }
     if (parts.firstOrNull() == "stickers" && parts.size == 2) {
-      val cursor = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji", "sticker_file_accessibility_text"))
+      val cursor = MatrixCursor(arrayOf("sticker_file_name", "sticker_emoji", "sticker_accessibility_text", "sticker_sound_file_name"))
       val stickers = pack(parts[1])?.getJSONArray("stickers") ?: return cursor
       for (i in 0 until stickers.length()) {
         val s = stickers.getJSONObject(i)
-        cursor.addRow(arrayOf(s.getString("image_file"), "✨", s.optString("accessibility_text", "Sticker")))
+        cursor.addRow(arrayOf(s.getString("image_file"), "✨", s.optString("accessibility_text", "Sticker"), s.optString("sound_file", "")))
       }
       cursor.setNotificationUri(requireNotNull(context).contentResolver, uri)
       return cursor
@@ -44,15 +44,23 @@ class StickerProvider : ContentProvider() {
     if (mode != "r" || p.size != 3 || p[0] != "stickers_asset") throw FileNotFoundException()
     val metadata = pack(p[1]) ?: throw FileNotFoundException()
     val files = metadata.getJSONArray("stickers")
-    val allowed = p[2] == "tray.png" || (0 until files.length()).any { files.getJSONObject(it).getString("image_file") == p[2] }
-    if (!allowed || !p[2].matches(Regex("(tray\\.png|[0-9]+\\.webp)"))) throw FileNotFoundException()
+    val allowed = p[2] == "tray.png" || (0 until files.length()).any {
+      val sticker = files.getJSONObject(it)
+      sticker.getString("image_file") == p[2] || sticker.optString("sound_file") == p[2]
+    }
+    if (!allowed || !p[2].matches(Regex("(tray\\.png|[0-9]+\\.(webp|opus|m4a))"))) throw FileNotFoundException()
     val file = File(File(root(), p[1]), p[2])
     return AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, file.length())
   }
   override fun getType(uri: Uri): String = when(uri.pathSegments.firstOrNull()) {
     "metadata" -> "vnd.android.cursor.${if(uri.pathSegments.size == 1) "dir" else "item"}/vnd.${uri.authority}.metadata"
     "stickers" -> "vnd.android.cursor.dir/vnd.${uri.authority}.stickers"
-    "stickers_asset" -> if(uri.lastPathSegment == "tray.png") "image/png" else "image/webp"
+    "stickers_asset" -> when (uri.lastPathSegment?.substringAfterLast('.')) {
+      "png" -> "image/png"
+      "opus" -> "audio/ogg"
+      "m4a" -> "audio/mp4"
+      else -> "image/webp"
+    }
     else -> throw IllegalArgumentException("Unknown sticker URI")
   }
   override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()

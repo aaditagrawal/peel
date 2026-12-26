@@ -166,8 +166,8 @@ test("combined packs survive saving and reloading alongside the originals", asyn
   let saved: string | null = null;
   const storage = {
     read: async () => saved,
-    write: async (value: string) => {
-      saved = value;
+    write: async (value: Pack[]) => {
+      saved = JSON.stringify(value);
     },
   };
   const sources = [

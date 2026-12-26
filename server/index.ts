@@ -4,11 +4,11 @@ import { bodyLimit } from "hono/body-limit";
 import { serve } from "@hono/node-server";
 import { convertSticker } from "./convert";
 import { convertVideo } from "./video";
+import { youtubeRoutes } from "./youtube";
 
 const app = new Hono();
 const origins = (
-  process.env.ALLOWED_ORIGINS ||
-  "http://localhost:8081,http://127.0.0.1:8081"
+  process.env.ALLOWED_ORIGINS || "http://localhost:8081,http://127.0.0.1:8081"
 ).split(",");
 app.use("*", cors({ origin: origins }));
 app.use(
@@ -20,6 +20,7 @@ app.use(
   }),
 );
 app.get("/health", (c) => c.json({ status: "ok" }));
+app.route("/", youtubeRoutes());
 let active = 0;
 app.post("/convert", async (c) => {
   if (active >= 2)

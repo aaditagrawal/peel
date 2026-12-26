@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
 import { type Pack, validatePack } from "./library";
+import { soundFormat } from "./sticker-sound";
 const bridge =
   Platform.OS === "web"
     ? null
@@ -25,6 +26,9 @@ export async function addToWhatsApp(pack: Pack) {
       tray_image: pack.stickers[0].tray,
       stickers: pack.stickers.map((s) => ({
         image_data: s.data,
+        ...(Platform.OS === "android" && s.sound !== undefined
+          ? { sound_data: s.sound, sound_format: soundFormat(s.sound) }
+          : {}),
         emojis: ["✨"],
         accessibility_text: s.name.slice(0, 125),
       })),

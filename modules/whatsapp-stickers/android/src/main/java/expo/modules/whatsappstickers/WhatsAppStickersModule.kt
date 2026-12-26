@@ -13,9 +13,23 @@ import java.io.File
 class WhatsAppStickersModule : Module() {
   private val pendingImport = AtomicReference<Promise?>(null)
   private val importRequest = 0x5045
+  private val waveform = SongWaveform()
   override fun definition() = ModuleDefinition {
     Name("WhatsAppStickers")
     Events("conversionProgress")
+    AsyncFunction("waveform") { uri: String, id: Int, promise: Promise ->
+      val context = appContext.reactContext ?: error("App is not ready.")
+      waveform.read(context, uri, id) { result ->
+        result.fold({ promise.resolve(it) }, { promise.reject("ERR_WAVEFORM", "Could not read this song.", it) })
+      }
+    }
+    AsyncFunction("cancelWaveform") { id: Int -> waveform.cancel(id) }
+    AsyncFunction("trimSound") { uri: String, startMs: Int, endMs: Int, volume: Double, fadeIn: Boolean, fadeOut: Boolean, promise: Promise ->
+      val context = appContext.reactContext ?: error("App is not ready.")
+      trimSound(context, uri, startMs, endMs, volume, fadeIn, fadeOut) { result ->
+        result.fold({ promise.resolve(it) }, { promise.reject("ERR_TRIM_SOUND", "Could not convert this song. Try an MP3 or WAV file.", it) })
+      }
+    }
     AsyncFunction("convert") { uri: String, start: Double, duration: Double ->
       val context = appContext.reactContext ?: error("App is not ready.")
       OfflineConverter.convert(context, uri, start, duration) { stage ->
@@ -32,6 +46,7 @@ class WhatsAppStickersModule : Module() {
       }
     }
     OnDestroy {
+      waveform.cancel()
       pendingImport.getAndSet(null)?.reject("ERR_IMPORT_INTERRUPTED", "WhatsApp import was interrupted. Please try again.", null)
     }
     AsyncFunction("addPack") { payload: String, promise: Promise ->
@@ -48,6 +63,7 @@ class WhatsAppStickersModule : Module() {
       val tray = Base64.decode(pack.getString("tray_image"), Base64.DEFAULT)
       require(tray.size <= 50 * 1024) { "Tray image is too large." }
       File(directory, "tray.png").writeBytes(tray)
+      val sounds = mutableSetOf<String>()
       for (i in 0 until stickers.length()) {
         val sticker = stickers.getJSONObject(i)
         val bytes = Base64.decode(sticker.getString("image_data"), Base64.DEFAULT)
@@ -57,12 +73,26 @@ class WhatsAppStickersModule : Module() {
         File(directory, filename).writeBytes(bytes)
         sticker.put("image_file", filename)
         sticker.remove("image_data")
+        sticker.remove("sound_file")
+        if (sticker.has("sound_data")) {
+          val format = sticker.remove("sound_format")
+          require(format == "opus" || format == "m4a") { "Unsupported sticker sound." }
+          val sound = Base64.decode(sticker.remove("sound_data") as String, Base64.DEFAULT)
+          require(sound.size in 1..1_000_000) { "Sounds must be 1 MB or smaller." }
+          val name = "$i.$format"
+          File(directory, name).writeBytes(sound)
+          sounds.add(name)
+          sticker.put("sound_file", name)
+        }
       }
       pack.remove("tray_image")
       pack.put("image_data_version", System.currentTimeMillis().toString())
       val temp = File(directory, "pack.tmp")
       temp.writeText(pack.toString())
       require(temp.renameTo(File(directory, "pack.json"))) { "Could not save the sticker pack." }
+      directory.listFiles()?.forEach { file ->
+        if ((file.extension == "opus" || file.extension == "m4a") && file.name !in sounds) file.delete()
+      }
       val intent = Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK").apply {
         putExtra("sticker_pack_id", id)
         putExtra("sticker_pack_authority", context.packageName + ".stickers")

@@ -74,14 +74,24 @@ public final class ImportActivity extends Activity {
     byte[] icon = read(base, id, tray, 50 * 1024);
     checkDimensions(icon, 96);
     int count = 0;
+    int sounds = 0;
     try (Cursor stickers = getContentResolver().query(base.buildUpon().appendPath("stickers").appendPath(id).build(), null, null, null, null)) {
       require(stickers != null && stickers.getCount() >= 3 && stickers.getCount() <= 30, "Expected 3 to 30 stickers");
-      stickers.getColumnIndexOrThrow("sticker_file_accessibility_text");
+      stickers.getColumnIndexOrThrow("sticker_sound_file_name");
       stickers.getColumnIndexOrThrow("sticker_emoji");
       while (stickers.moveToNext()) {
         String file = value(stickers, "sticker_file_name");
         require(file.endsWith(".webp"), "Sticker must use .webp");
-        require(!value(stickers, "sticker_file_accessibility_text").isEmpty(), "Sticker name missing");
+        require(!value(stickers, "sticker_accessibility_text").isEmpty(), "Sticker name missing");
+        String sound = value(stickers, "sticker_sound_file_name");
+        if (sound != null && !sound.isEmpty()) {
+          require(sound.endsWith(".opus") || sound.endsWith(".m4a"), "Unsupported sound extension");
+          byte[] audio = read(base, id, sound, 1_000_000);
+          require(audio.length >= 36 && (sound.endsWith(".opus")
+              ? ascii(audio, 0, 4).equals("OggS") && ascii(audio, 28, 8).equals("OpusHead")
+              : ascii(audio, 4, 4).equals("ftyp")), "Sound container mismatch");
+          sounds++;
+        }
         byte[] image = read(base, id, file, animated ? 500 * 1024 : 100 * 1024);
         require(image.length > 20 && ascii(image, 0, 4).equals("RIFF") && ascii(image, 8, 4).equals("WEBP"), "Invalid WebP");
         checkDimensions(image, 512);
@@ -92,13 +102,15 @@ public final class ImportActivity extends Activity {
       }
     }
     report.put("stickerCount", count);
+    report.put("soundCount", sounds);
     report.put("animated", animated);
     report.put("providerReadPassed", true);
   }
 
   private byte[] read(Uri base, String id, String file, int limit) throws Exception {
     Uri uri = base.buildUpon().appendPath("stickers_asset").appendPath(id).appendPath(file).build();
-    String expected = file.endsWith(".png") ? "image/png" : "image/webp";
+    String expected = file.endsWith(".opus") ? "audio/ogg" : file.endsWith(".m4a") ? "audio/mp4"
+        : file.endsWith(".png") ? "image/png" : "image/webp";
     require(expected.equals(getContentResolver().getType(uri)), "Wrong asset MIME type");
     try (InputStream input = getContentResolver().openInputStream(uri); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
       require(input != null, "Asset not readable");
