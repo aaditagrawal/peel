@@ -3,14 +3,16 @@ import type { Pack, Sticker } from "./library-store";
 
 export function planCombination(packs: Pack[]) {
   const sources = [...new Map(packs.map((pack) => [pack.id, pack])).values()];
-  const seen = new Set<string>();
+  const seen = new Map<string, Set<string | undefined>>();
   const stickers: Sticker[] = [];
   let duplicates = 0;
   for (const pack of sources) {
     for (const sticker of pack.stickers) {
-      if (seen.has(sticker.data)) duplicates += 1;
+      const sounds = seen.get(sticker.data) ?? new Set<string | undefined>();
+      if (sounds.has(sticker.sound)) duplicates += 1;
       else {
-        seen.add(sticker.data);
+        sounds.add(sticker.sound);
+        seen.set(sticker.data, sounds);
         stickers.push(sticker);
       }
     }

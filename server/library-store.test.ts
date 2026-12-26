@@ -30,7 +30,7 @@ test("an unread library cannot be overwritten by starter packs; retry recovers i
         return JSON.stringify([pack]);
       },
       write: async (value) => {
-        writes.push(value);
+        writes.push(JSON.stringify(value));
       },
     },
     [],
@@ -55,7 +55,7 @@ test("failed saves retain edits and retry clears the unsaved state", async () =>
       read: async () => null,
       write: async (value) => {
         if (unavailable) throw Error("quota");
-        saved = value;
+        saved = JSON.stringify(value);
       },
     },
     [],
@@ -82,7 +82,7 @@ test("edits during an in-flight save are written afterwards without stale errors
     {
       read: async () => null,
       write: async (value) => {
-        writes.push(value);
+        writes.push(JSON.stringify(value));
         if (writes.length === 1) {
           started.resolve();
           await first.promise;

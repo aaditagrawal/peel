@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.FileInputStream
 import kotlin.math.*
 
 /** Bounded, on-device conversion. No network or shared storage is used. */
@@ -19,6 +21,21 @@ object OfflineConverter {
   private external fun validateWebp(handle: Long): Boolean
   private external fun compliantStaticWebp(bytes: ByteArray): Boolean
   private external fun closeWebp(handle: Long)
+
+  // Keep one slot per timestamp, but only one pixel buffer per held frame.
+  private fun MutableList<Bitmap>.appendFrame(frame: Bitmap) {
+    val previous = lastOrNull()
+    if (previous != null && previous.sameAs(frame)) {
+      frame.recycle()
+      add(previous)
+    } else add(frame)
+  }
+
+  private fun List<Bitmap>.recycleFrames() {
+    forEachIndexed { i, frame ->
+      if (i == 0 || frame !== this[i - 1]) frame.recycle()
+    }
+  }
 
   private fun square(source: Bitmap): Bitmap {
     val output = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
@@ -110,12 +127,13 @@ object OfflineConverter {
           val source = array[indices[i]]
           // JNI restores the 512px canvas one frame at a time, so fallback
           // does not allocate another full-resolution animation in memory.
-          reduced.add(Bitmap.createScaledBitmap(source, detail, detail, true))
+          if (i > 0 && source === array[indices[i - 1]]) reduced.add(reduced.last())
+          else reduced.add(Bitmap.createScaledBitmap(source, detail, detail, true))
         }
         val candidate = encode(reduced.toTypedArray(), max(8, duration / count), duration, 60f, false)
           ?: error("Could not encode this sticker.")
         if (fits(candidate)) return candidate
-      } finally { reduced.forEach { it.recycle() } }
+      } finally { reduced.recycleFrames() }
     }
     error("Could not fit this file into a sticker. Try importing it again.")
   }
@@ -148,17 +166,28 @@ object OfflineConverter {
               retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST, 512, 512)
             else retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST)
             requireNotNull(bitmap) { "Android could not decode this video. Try an MP4 or a different clip." }
-            try { frames.add(square(bitmap)) } finally { bitmap.recycle() }
+            try { frames.appendFrame(square(bitmap)) } finally { bitmap.recycle() }
           }
         } finally { retriever.release() }
       } else {
         val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+          val maxBytes = 50 * 1024 * 1024
+          // Picker and ZIP cache files have a known size. Read directly into the
+          // decoder's array rather than growing and then copying a second buffer.
+          if (uri.scheme == "file" && stream is FileInputStream) {
+            val size = stream.channel.size()
+            require(size <= maxBytes) { "Images must be smaller than 50 MB." }
+            val data = ByteArray(size.toInt())
+            DataInputStream(stream).readFully(data)
+            require(stream.read() == -1) { "File changed during import. Try again." }
+            return@use data
+          }
           val output = ByteArrayOutputStream()
           val buffer = ByteArray(64 * 1024)
           while (true) {
             val size = stream.read(buffer)
             if (size < 0) break
-            require(output.size() + size <= 50 * 1024 * 1024) { "Images must be smaller than 50 MB." }
+            require(output.size() + size <= maxBytes) { "Images must be smaller than 50 MB." }
             output.write(buffer, 0, size)
           }
           output.toByteArray()
@@ -184,7 +213,7 @@ object OfflineConverter {
             canvas.scale(scale, scale)
             movie.setTime(i * step)
             movie.draw(canvas, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-            frames.add(frame)
+            frames.appendFrame(frame)
           }
         } else {
           // Decode composite animation frames locally, preserving the full timeline.
@@ -209,8 +238,11 @@ object OfflineConverter {
                 for (i in 0 until count) {
                   if (i % 5 == 0) progress("Reading frames ${i + 1}/$count")
                   val frame = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-                  frames.add(frame)
-                  require(readWebp(handle, i * step, frame)) { "Could not decode this animated WebP." }
+                  if (!readWebp(handle, i * step, frame)) {
+                    frame.recycle()
+                    error("Could not decode this animated WebP.")
+                  }
+                  frames.appendFrame(frame)
                 }
               }
             } finally { closeWebp(handle) }
@@ -249,6 +281,6 @@ object OfflineConverter {
       val tray = ByteArrayOutputStream()
       try { trayBitmap.compress(Bitmap.CompressFormat.PNG, 100, tray) } finally { trayBitmap.recycle() }
       return mapOf("data" to Base64.encodeToString(result, Base64.NO_WRAP), "tray" to Base64.encodeToString(tray.toByteArray(), Base64.NO_WRAP), "animated" to animated, "bytes" to result.size)
-    } finally { frames.forEach { it.recycle() } }
+    } finally { frames.recycleFrames() }
   }
 }
