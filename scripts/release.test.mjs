@@ -5,6 +5,63 @@ import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { strToU8, zipSync } from "fflate";
+import { checkApkPayload } from "./release-payload.mjs";
+
+const config = {
+  version: "1.4.0",
+  android: { package: "app.peel.stickers", versionCode: 20 },
+};
+const data = strToU8("fixture");
+const payload = {
+  "assets/app.config": strToU8(JSON.stringify(config)),
+  "assets/index.android.bundle": [data, { level: 0 }],
+  "classes.dex": data,
+  "lib/arm64-v8a/libpeelwebp.so": data,
+  "lib/arm64-v8a/libpeeljs.so": data,
+  "lib/x86_64/libpeelwebp.so": data,
+  "lib/x86_64/libpeeljs.so": data,
+  "resources.arsc": [data, { level: 0 }],
+};
+
+test("APK checks accept stored and compressed JavaScript bundles", () => {
+  checkApkPayload(zipSync(payload), config);
+  checkApkPayload(
+    zipSync({ ...payload, "assets/index.android.bundle": data }),
+    config,
+  );
+});
+
+test("APK checks require code, both native libraries per ABI and a stored resource table", () => {
+  for (const name of Object.keys(payload)) {
+    const incomplete = { ...payload };
+    delete incomplete[name];
+    for (const archive of [
+      incomplete,
+      { ...payload, [name]: new Uint8Array() },
+    ])
+      assert.throws(() => checkApkPayload(zipSync(archive), config), {
+        message: `Missing or empty APK entry: ${name}`,
+      });
+  }
+  assert.throws(
+    () =>
+      checkApkPayload(zipSync({ ...payload, "resources.arsc": data }), config),
+    /must remain uncompressed/,
+  );
+});
+
+test("the embedded Expo version, Android code and package must match", () => {
+  for (const expected of [
+    { ...config, version: "1.4.1" },
+    { ...config, android: { ...config.android, versionCode: 21 } },
+    { ...config, android: { ...config.android, package: "other.app" } },
+  ])
+    assert.throws(
+      () => checkApkPayload(zipSync(payload), expected),
+      /Embedded Expo/,
+    );
+});
 
 const script = resolve("scripts/release-info.mjs");
 function fixture(t) {

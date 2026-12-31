@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path";
+import { architectures, checkApkPayload } from "./release-payload.mjs";
 
 const [apk, outputDirectory] = process.argv.slice(2);
 if (!apk || !outputDirectory)
@@ -9,6 +10,7 @@ if (!apk || !outputDirectory)
 const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
 if (!sdk) throw new Error("ANDROID_HOME is required");
 const tools = join(sdk, "build-tools", "36.0.0");
+execFileSync(join(tools, "zipalign"), ["-c", "-P", "16", "4", apk]);
 const certificate = execFileSync(
   join(tools, "apksigner"),
   ["verify", "--verbose", "--print-certs", apk],
@@ -61,7 +63,8 @@ if (/^application-debuggable/m.test(badging))
 if (!/^sdkVersion:'24'$/m.test(badging))
   throw new Error("Ordinary releases must retain Android API 24 support");
 const abis = badging.match(/^native-code: (.+)$/m)?.[1];
-if (abis?.split(" ").sort().join(" ") !== "'arm64-v8a' 'x86_64'")
+const expectedAbis = architectures.map((abi) => `'${abi}'`).join(" ");
+if (abis?.split(" ").sort().join(" ") !== expectedAbis)
   throw new Error("APK must include both supported 64-bit architectures");
 for (const api of [24, 27, 28, 32, 33, 37]) {
   const verified = execFileSync(
@@ -90,7 +93,9 @@ for (const api of [24, 27, 28, 32, 33, 37]) {
       `Production signer must remain unchanged on Android API ${api}`,
     );
 }
-const sha256 = createHash("sha256").update(readFileSync(apk)).digest("hex");
+const bytes = readFileSync(apk);
+checkApkPayload(bytes, config);
+const sha256 = createHash("sha256").update(bytes).digest("hex");
 const metadata = {
   version: config.version,
   versionCode: config.android.versionCode,
@@ -98,7 +103,7 @@ const metadata = {
   file: basename(apk),
   sha256,
   signingCertificateSha256: expected,
-  architectures: ["arm64-v8a", "x86_64"],
+  architectures,
 };
 writeFileSync(
   join(outputDirectory, "SHA256SUMS"),
